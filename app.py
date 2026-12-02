@@ -1,3 +1,11 @@
+"""Streamlit serving application for the Mobile Addiction MLOps Pipeline.
+
+Features:
+- Live model inference with gauge visualization and personalized recommendations.
+- Production payload and prediction logging for data drift tracking.
+- Interactive model metadata and lineage inspector.
+- Real-time data drift monitoring dashboard (Kolmogorov-Smirnov test).
+"""
 import json
 import math
 from pathlib import Path
@@ -6,13 +14,27 @@ import joblib
 import pandas as pd
 import streamlit as st
 
+from src.monitor_drift import (
+    INFERENCE_LOG_PATH,
+    analyze_drift,
+    load_inference_logs,
+    load_reference_data,
+    log_inference,
+)
+
 BASE = Path(__file__).parent
+MODEL_PATH = BASE / "models" / "best_model.pkl"
+SCHEMA_PATH = BASE / "models" / "feature_schema.json"
+MODEL_INFO_PATH = BASE / "models" / "model_info.json"
+METRICS_PATH = BASE / "reports" / "metrics.json"
+COMPARISON_CSV_PATH = BASE / "reports" / "model_comparison.csv"
+COMPARISON_CHART_PATH = BASE / "reports" / "model_comparison_chart.png"
 
 st.set_page_config(
-    page_title="Phone addiction check",
+    page_title="Mobile Addiction MLOps Production Portal",
     page_icon="📱",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # ----------------------------------------------------------------------------
@@ -27,18 +49,17 @@ st.markdown(
 .stApp button, .stApp input, .stApp div[data-testid="stMarkdownContainer"] {
     font-family: 'Manrope', sans-serif;
 }
-.block-container { max-width: 1080px; padding-top: 2.5rem; padding-bottom: 5rem; }
-[data-testid="stVerticalBlock"] { gap: 1.5rem; }
-[data-testid="stSidebar"], [data-testid="collapsedControl"], header[data-testid="stHeader"] { display: none; }
+.block-container { max-width: 1120px; padding-top: 2rem; padding-bottom: 4rem; }
+[data-testid="stVerticalBlock"] { gap: 1.25rem; }
 
 /* ---------- hero ---------- */
 .hero { display: flex; align-items: center; justify-content: space-between; gap: 2rem;
-        padding: 2.6rem 3rem; border-radius: 24px; border: 1px solid rgba(128,128,128,0.22);
+        padding: 2.2rem 2.6rem; border-radius: 24px; border: 1px solid rgba(128,128,128,0.22);
         background: linear-gradient(120deg, rgba(61,90,254,0.16) 0%, rgba(42,157,143,0.10) 55%, rgba(233,196,106,0.12) 100%); }
-.hero-title { font-size: 3rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; margin: 0; }
-.hero-sub { font-size: 1.12rem; line-height: 1.55; opacity: 0.75; margin: 1rem 0 0 0; max-width: 31rem; }
+.hero-title { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin: 0; }
+.hero-sub { font-size: 1.06rem; line-height: 1.55; opacity: 0.78; margin: 0.9rem 0 0 0; max-width: 31rem; }
 .hero-art { flex: 0 0 auto; color: inherit; }
-@media (max-width: 760px) { .hero { padding: 1.6rem; } .hero-title { font-size: 2.1rem; } .hero-art { display: none; } }
+@media (max-width: 760px) { .hero { padding: 1.6rem; } .hero-title { font-size: 2rem; } .hero-art { display: none; } }
 
 /* ---------- section cards ---------- */
 div[class*="st-key-sec_"] { background: rgba(255,255,255,0.6); border: 1px solid rgba(128,128,128,0.22);
@@ -52,7 +73,7 @@ div[class*="st-key-sec_"] { background: rgba(255,255,255,0.6); border: 1px solid
 
 /* ---------- button ---------- */
 .stApp button[kind="primaryFormSubmit"], .stApp button[kind="primary"] {
-    height: 3.5rem; border-radius: 14px; font-size: 1.1rem; font-weight: 700; letter-spacing: 0.01em; }
+    height: 3.2rem; border-radius: 14px; font-size: 1.02rem; font-weight: 700; letter-spacing: 0.01em; }
 
 /* ---------- result ---------- */
 .result { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 2.6rem; align-items: center;
@@ -74,39 +95,97 @@ div[class*="st-key-sec_"] { background: rgba(255,255,255,0.6); border: 1px solid
 
 
 # ----------------------------------------------------------------------------
-# Load model + schema (created by the training script)
+# Load model, schema, and reports
 # ----------------------------------------------------------------------------
-def find_file(name):
+def find_file(name: str) -> Path | None:
     for path in (BASE / "models" / name, BASE / name):
         if path.exists():
             return path
-    raise FileNotFoundError(name)
+    return None
 
 
 @st.cache_data
 def load_schema():
-    with open(find_file("feature_schema.json")) as f:
+    schema_path = find_file("feature_schema.json")
+    if schema_path is None:
+        return None
+    with open(schema_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
 @st.cache_resource
 def load_model():
-    return joblib.load(find_file("best_model.pkl"))
+    model_path = find_file("best_model.pkl")
+    if model_path is None:
+        return None
+    return joblib.load(model_path)
 
-try:
-    schema = load_schema()
-except FileNotFoundError:
-    st.error("models/feature_schema.json not found. Run `dvc repro` first.")
-    st.stop()
 
+@st.cache_data
+def load_reports():
+    model_info, metrics = None, None
+    if MODEL_INFO_PATH.exists():
+        with open(MODEL_INFO_PATH, "r", encoding="utf-8") as f:
+            model_info = json.load(f)
+    if METRICS_PATH.exists():
+        with open(METRICS_PATH, "r", encoding="utf-8") as f:
+            metrics = json.load(f)
+    return model_info, metrics
+
+
+schema = load_schema()
 try:
     model = load_model()
-except FileNotFoundError:
-    st.error("models/best_model.pkl not found. Run `dvc repro` first.")
+except Exception as exc:
+    st.error(f"Could not load the model: {exc}")
     st.stop()
-except Exception as e:
-    st.error(f"Could not load the model: {e}")
-    st.stop()
+
+model_info, metrics = load_reports()
+
+# ----------------------------------------------------------------------------
+# Sidebar: MLOps Model Lineage & System Info
+# ----------------------------------------------------------------------------
+with st.sidebar:
+    st.title("📱 MLOps Platform")
+    st.caption("Automated Champion Model Serving")
+
+    best_name = None
+    if metrics and "best_model" in metrics:
+        best_name = metrics["best_model"]
+    elif model_info and "best_model" in model_info:
+        best_name = model_info["best_model"]
+    elif schema and "best_model" in schema:
+        best_name = schema["best_model"]
+
+    if best_name:
+        st.subheader("🏆 Active Champion")
+        st.info(f"**Model:** {best_name}")
+
+        champ_info = (model_info or {}).get("models", {}).get(best_name, {})
+        col_a, col_b = st.columns(2)
+        with col_a:
+            cv_r2 = (metrics or {}).get("cv_r2", champ_info.get("cv_r2", 0.0))
+            st.metric("CV R²", f"{cv_r2:.3f}")
+            rmse_val = (metrics or {}).get("rmse", 0.0)
+            st.metric("Test RMSE", f"{rmse_val:.3f}")
+        with col_b:
+            test_r2 = (metrics or {}).get("test_r2", 0.0)
+            st.metric("Test R²", f"{test_r2:.3f}")
+            size_mb = champ_info.get("model_size_kb", 0.0) / 1024.0
+            st.metric("Size", f"{size_mb:.2f} MB")
+
+        with st.expander("Selection Rationale"):
+            st.write("Selected via highest 3-fold CV R² among 5 Optuna-tuned regressors.")
+            if champ_info.get("best_params"):
+                st.json(champ_info["best_params"])
+    else:
+        st.warning("Model metadata not found. Run `dvc repro` to build.")
+
+    st.divider()
+    st.subheader("📡 Live Monitoring")
+    log_df = load_inference_logs(INFERENCE_LOG_PATH)
+    st.metric("Logged Inferences", len(log_df))
+    st.caption("Powered by DVC, MLflow, Optuna & Streamlit")
 
 # ----------------------------------------------------------------------------
 # Fields: sections, icons and friendly labels
@@ -161,14 +240,15 @@ def render_field(name, container):
         lo, hi, med = round(float(lo), 1), round(float(hi), 1), round(float(med), 1)
         if lo >= hi:
             return st.number_input(label_for(name), value=float(lo), key=name)
-        return st.slider(label_for(name), lo, hi, min(max(med, lo), hi), step=0.1,
-                         format="%.1f", key=name)
+        return st.slider(
+            label_for(name), lo, hi, min(max(med, lo), hi), step=0.1, format="%.1f", key=name
+        )
 
 
 def bordered(key):
     try:
         return st.container(border=True, key=key)
-    except TypeError:                      # older Streamlit without container keys
+    except TypeError:
         return st.container(border=True)
 
 
@@ -236,10 +316,18 @@ PHONE_ART = (
 )
 
 # ----------------------------------------------------------------------------
-# Page
+# Main Application Tabs
 # ----------------------------------------------------------------------------
-st.markdown(
-    f"""
+tab_predict, tab_metrics, tab_monitoring = st.tabs([
+    "📱 Live Inference",
+    "📊 Model Lineage & Metrics",
+    "🛡️ Data Drift & Monitoring",
+])
+
+# ------------------ TAB 1: PREDICTION ------------------
+with tab_predict:
+    st.markdown(
+        f"""
 <div class="hero">
   <div>
     <p class="hero-title">Phone addiction check</p>
@@ -248,55 +336,63 @@ st.markdown(
   {PHONE_ART}
 </div>
 """,
-    unsafe_allow_html=True,
-)
+        unsafe_allow_html=True,
+    )
 
-inputs = {}
+    if schema is None or model is None:
+        st.error(
+            "Model artifacts (`models/best_model.pkl` and `models/feature_schema.json`) were not found. "
+            "Please run `dvc repro` first."
+        )
+        st.stop()
 
-with st.form("predict_form", border=False):
-    all_fields = list(schema["numeric"].keys()) + list(schema["categorical"].keys())
+    inputs = {}
+    with st.form("predict_form", border=False):
+        all_fields = list(schema["numeric"].keys()) + list(schema["categorical"].keys())
 
-    sections = [(k, i, t, s, [f for f in fields if f in all_fields]) for k, i, t, s, fields in SECTIONS]
-    used = {f for *_, fields in sections for f in fields}
-    leftover = [f for f in all_fields if f not in used]
-    if leftover:
-        sections.append(("sec_other", "➕", "Other details", "Everything else the model uses.", leftover))
+        sections = [(k, i, t, s, [f for f in fields if f in all_fields]) for k, i, t, s, fields in SECTIONS]
+        used = {f for *_, fields in sections for f in fields}
+        leftover = [f for f in all_fields if f not in used]
+        if leftover:
+            sections.append(("sec_other", "➕", "Other details", "Everything else the model uses.", leftover))
 
-    for key, icon, title, sub, fields in sections:
-        if not fields:
-            continue
-        with bordered(key):
-            st.markdown(
-                f'<div class="sec-head"><div class="sec-icon">{icon}</div>'
-                f'<div><p class="sec-title">{title}</p><p class="sec-sub">{sub}</p></div></div>',
-                unsafe_allow_html=True,
-            )
-            cols = st.columns(3, gap="large")
-            for i, name in enumerate(fields):
-                inputs[name] = render_field(name, cols[i % 3])
+        for key, icon, title, sub, fields in sections:
+            if not fields:
+                continue
+            with bordered(key):
+                st.markdown(
+                    f'<div class="sec-head"><div class="sec-icon">{icon}</div>'
+                    f'<div><p class="sec-title">{title}</p><p class="sec-sub">{sub}</p></div></div>',
+                    unsafe_allow_html=True,
+                )
+                cols = st.columns(3, gap="large")
+                for i, name in enumerate(fields):
+                    inputs[name] = render_field(name, cols[i % 3])
 
-    submitted = st.form_submit_button("Predict addiction level", type="primary",
-                                      use_container_width=True)
+        submitted = st.form_submit_button(
+            "Predict addiction level", type="primary", use_container_width=True
+        )
 
-if submitted:
-    row = dict(schema["defaults"])      # columns the model ignores
-    row.update(inputs)
+    if submitted:
+        row = dict(schema["defaults"])
+        row.update(inputs)
 
-    # engineered features (formulas come from params.yaml via the schema)
-    eps = float(schema.get("epsilon", 1e-5))
-    for new_col, (num, den) in schema.get("ratio_features", {}).items():
-        row[new_col] = float(row[num]) / (float(row[den]) + eps)
+        eps = float(schema.get("epsilon", 1e-5))
+        for new_col, (num, den) in schema.get("ratio_features", {}).items():
+            row[new_col] = float(row[num]) / (float(row[den]) + eps)
 
-    X_new = pd.DataFrame([row])[schema["all_columns"]]
-    pred = float(model.predict(X_new)[0])
-    lo, hi = schema["target_min"], schema["target_max"]
-    pred = min(max(pred, lo), hi)
-    pct = (pred - lo) / (hi - lo) if hi > lo else 0.0
-    level, color, advice, tips = level_for(pct)
+        X_new = pd.DataFrame([row])[schema["all_columns"]]
+        pred = float(model.predict(X_new)[0])
+        lo, hi = schema["target_min"], schema["target_max"]
+        pred = min(max(pred, lo), hi)
+        pct = (pred - lo) / (hi - lo) if hi > lo else 0.0
+        level, color, advice, tips = level_for(pct)
 
-    tips_html = "".join(f"<li>{t}</li>" for t in tips)
-    st.markdown(
-        f"""
+        log_inference(X_new, pred, risk_level=level)
+
+        tips_html = "".join(f"<li>{t}</li>" for t in tips)
+        st.markdown(
+            f"""
 <div class="result" id="result" style="--dot:{color}">
   <div>{gauge_svg(pred, hi, pct)}</div>
   <div>
@@ -307,15 +403,115 @@ if submitted:
   </div>
 </div>
 """,
-        unsafe_allow_html=True,
-    )
-    # scroll the result into view after it is drawn (optional; skipped if unavailable)
-    try:
-        import streamlit.components.v1 as components
-        components.html(
-            "<script>const el = window.parent.document.getElementById('result');"
-            "if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});</script>",
-            height=0,
+            unsafe_allow_html=True,
         )
-    except Exception:
-        pass
+        try:
+            import streamlit.components.v1 as components
+            components.html(
+                "<script>const el = window.parent.document.getElementById('result');"
+                "if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});</script>",
+                height=0,
+            )
+        except Exception:
+            pass
+
+# ------------------ TAB 2: MODEL LINEAGE & METRICS ------------------
+with tab_metrics:
+    st.header("Model Lineage & Multi-Criteria Benchmark")
+    st.write("All 5 candidate regression models were tuned with Optuna, ranked by best **CV R²**, and evaluated on the held-out test set:")
+
+    if COMPARISON_CSV_PATH.exists():
+        comp_df = pd.read_csv(COMPARISON_CSV_PATH)
+        sort_cols = [c for c in ("CV R2", "Testing R2") if c in comp_df.columns]
+        if sort_cols:
+            comp_df = comp_df.sort_values(
+                by=sort_cols, ascending=[False] * len(sort_cols)
+            ).reset_index(drop=True)
+
+        def _standing(idx: int, model_name: str) -> str:
+            if best_name and model_name == best_name:
+                return "🏆 Champion"
+            if idx == 0 and not best_name:
+                return "🏆 Champion"
+            if idx == 1:
+                return "🥈 Runner-Up"
+            if idx == 2:
+                return "🥉 3rd Place"
+            return f"#{idx + 1}"
+
+        standings = [_standing(i, str(row["Model"])) for i, row in comp_df.iterrows()]
+        comp_df.insert(0, "Rank", range(1, len(comp_df) + 1))
+        comp_df.insert(1, "Standing", standings)
+
+        if len(comp_df) >= 2:
+            c_champ, c_runner = st.columns(2)
+            champ_row = comp_df.iloc[0]
+            runner_row = comp_df.iloc[1]
+            with c_champ:
+                st.success(
+                    f"🏆 **Champion:** **{champ_row['Model']}**\n\n"
+                    f"CV R²: `{champ_row['CV R2']:.4f}` · Test R²: `{champ_row['Testing R2']:.4f}` · "
+                    f"RMSE: `{champ_row['RMSE']:.4f}` · MAE: `{champ_row['MAE']:.4f}`"
+                )
+            with c_runner:
+                st.info(
+                    f"🥈 **Runner-Up:** **{runner_row['Model']}**\n\n"
+                    f"CV R²: `{runner_row['CV R2']:.4f}` · Test R²: `{runner_row['Testing R2']:.4f}` · "
+                    f"RMSE: `{runner_row['RMSE']:.4f}` · MAE: `{runner_row['MAE']:.4f}`"
+                )
+
+        st.dataframe(comp_df, hide_index=True, width="stretch")
+        if COMPARISON_CHART_PATH.exists():
+            st.image(str(COMPARISON_CHART_PATH), caption="Model Comparison (R², Error, Overfit Gap)")
+    elif model_info:
+        st.json(model_info)
+    else:
+        st.info("Run `dvc repro` to generate comparison metrics.")
+
+# ------------------ TAB 3: DATA DRIFT MONITORING ------------------
+with tab_monitoring:
+    st.header("Production Data Drift & Quality Monitoring")
+    st.write(
+        "Monitoring production inputs against the reference training dataset using the "
+        "**Kolmogorov-Smirnov (KS) two-sample test**."
+    )
+
+    run_check = st.button("Run Drift Check", type="primary")
+
+    log_df = load_inference_logs(INFERENCE_LOG_PATH)
+    if not log_df.empty:
+        st.write(f"**Total production records logged:** `{len(log_df)}`")
+
+        if run_check or len(log_df) >= 5:
+            try:
+                ref_df = load_reference_data()
+                report = analyze_drift(ref_df, log_df)
+
+                status_color = "red" if report["dataset_drift_detected"] else "green"
+                status_msg = "⚠️ DRIFT DETECTED" if report["dataset_drift_detected"] else "✅ HEALTHY DISTRIBUTION"
+
+                st.markdown(f"#### Status: :{status_color}[{status_msg}]")
+                st.write(
+                    f"Drifted features: **{report['drifted_features']} / {report['total_features']}** "
+                    f"({report['drift_share_pct']}%)"
+                )
+
+                drift_rows = []
+                for feat, d in report["features"].items():
+                    drift_rows.append({
+                        "Feature": feat,
+                        "Status": "DRIFT ⚠️" if d["drift_detected"] else "HEALTHY ✅",
+                        "p-value": round(d["p_value"], 4),
+                        "KS Statistic": round(d["ks_statistic"], 4),
+                        "Reference Mean": round(d["reference_mean"], 2),
+                        "Production Mean": round(d["current_mean"], 2),
+                        "Mean Shift": round(d["mean_shift"], 2),
+                    })
+                st.dataframe(pd.DataFrame(drift_rows), use_container_width=True)
+            except FileNotFoundError as exc:
+                st.warning(str(exc))
+
+        with st.expander("View Recent Production Logs (Last 10 Requests)"):
+            st.dataframe(log_df.tail(10), use_container_width=True)
+    else:
+        st.info("No production inferences logged yet. Head over to the 'Live Inference' tab to submit predictions.")

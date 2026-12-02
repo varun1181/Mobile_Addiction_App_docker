@@ -1,4 +1,4 @@
-# keep the image small: only app.py, .streamlit/ and the two model files are needed
+# keep the image small: only app.py, .streamlit/, src/monitor_drift.py and the two model files are needed
 .git
 .github
 .dvc
@@ -11,9 +11,7 @@ venv
 .venv
 __pycache__
 *.pyc
-data
-src
-reports
+tests
 mlruns
 mlartifacts
 mlflow.db
@@ -24,4 +22,8 @@ README.md
 Dockerfile
 .dockerignore
 models/candidates
-models/model_info.json
+src/data_ingestion.py
+src/data_preprocessing.py
+src/feature_engineering.py
+src/model_building.py
+src/model_evaluation.py

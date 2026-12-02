@@ -16,14 +16,20 @@ WORKDIR /app
 # Install only what the app needs at run time, using the versions pinned in requirements.txt
 COPY requirements.txt .
 RUN tr -d '\r' < requirements.txt \
-      | grep -iE '^(streamlit|pandas|numpy|scikit-learn|joblib)([=<>~! ]|$)' > requirements-app.txt \
+      | grep -iE '^(streamlit|pandas|numpy|scikit-learn|scipy|joblib)([=<>~! ]|$)' > requirements-app.txt \
     && pip install -r requirements-app.txt
 
 COPY app.py .
 COPY .streamlit/ .streamlit/
-COPY models/best_model.pkl models/feature_schema.json models/
+COPY src/__init__.py src/monitor_drift.py src/
+COPY models/ models/
+COPY reports/ reports/
+COPY data/raw/phone_addiction_dataset.csv data/raw/
+COPY data/processed/train_features.csv data/processed/
 
-RUN useradd --create-home appuser && chown -R appuser /app
+RUN mkdir -p data/monitoring \
+    && useradd --create-home appuser \
+    && chown -R appuser /app
 USER appuser
 
 EXPOSE 8501
