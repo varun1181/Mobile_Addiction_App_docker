@@ -1,9 +1,9 @@
 """Streamlit serving application for the Mobile Addiction MLOps Pipeline.
 
 Features:
-- Live model inference with gauge visualization, preset profiles, and personalized recommendations.
+- Live model inference with gauge visualization and personalized recommendations.
 - Production payload and prediction logging for data drift tracking.
-- Interactive model metadata, ranked Champion/Runner-Up benchmark, and lineage inspector.
+- Interactive model metadata and lineage inspector.
 - Real-time data drift monitoring dashboard (Kolmogorov-Smirnov test).
 """
 import json
@@ -26,184 +26,63 @@ from src.monitor_drift import (
 BASE = Path(__file__).parent
 
 st.set_page_config(
-    page_title="Mobile Addiction MLOps Portal",
+    page_title="Mobile Addiction MLOps Production Portal",
     page_icon="📱",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ----------------------------------------------------------------------------
-# Global Styling (cohesive light MLOps theme matching .streamlit/config.toml)
+# Styling (works with light or dark theme; .streamlit/config.toml sets the look)
 # ----------------------------------------------------------------------------
 st.markdown(
     """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 .stApp, .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
 .stApp button, .stApp input, .stApp div[data-testid="stMarkdownContainer"] {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Manrope', sans-serif;
 }
-code, pre, .mono { font-family: 'JetBrains Mono', monospace; }
+.block-container { max-width: 1120px; padding-top: 2rem; padding-bottom: 4rem; }
+[data-testid="stVerticalBlock"] { gap: 1.25rem; }
 
-.block-container { max-width: 1140px; padding-top: 1.5rem; padding-bottom: 4rem; }
-[data-testid="stVerticalBlock"] { gap: 1.15rem; }
-
-/* ---------- sidebar ---------- */
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #FFFFFF 0%, #F7F9FE 100%);
-    border-right: 1px solid #E2E8F0;
-}
-.sb-brand {
-    display: flex; align-items: center; gap: 0.75rem;
-    padding: 0.3rem 0 0.85rem 0; border-bottom: 1px solid #E2E8F0; margin-bottom: 0.75rem;
-}
-.sb-logo {
-    width: 40px; height: 40px; border-radius: 12px;
-    background: linear-gradient(135deg, #3D5AFE 0%, #2A9D8F 100%);
-    display: flex; align-items: center; justify-content: center; font-size: 1.25rem;
-    box-shadow: 0 4px 12px rgba(61,90,254,0.22);
-}
-.sb-title { font-size: 1.08rem; font-weight: 800; color: #0F172A; margin: 0; line-height: 1.15; }
-.sb-sub { font-size: 0.78rem; color: #64748B; margin: 0.1rem 0 0 0; }
-.sb-champ-card {
-    background: linear-gradient(135deg, rgba(61,90,254,0.09) 0%, rgba(42,157,143,0.08) 100%);
-    border: 1px solid rgba(61,90,254,0.22); border-radius: 14px; padding: 0.85rem 1rem; margin-bottom: 0.75rem;
-}
-.sb-champ-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #3D5AFE; margin: 0; }
-.sb-champ-name { font-size: 1.08rem; font-weight: 800; color: #0F172A; margin: 0.2rem 0 0 0; }
-.sb-pill {
-    display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 700;
-    padding: 0.25rem 0.65rem; border-radius: 999px; background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0;
-}
-
-/* ---------- pill tabs ---------- */
-.stTabs [data-baseweb="tab-list"] {
-    gap: 0.45rem; background: #E9EFFB; padding: 0.38rem; border-radius: 16px;
-    border: 1px solid #DCE5F5; width: fit-content;
-}
-.stTabs [data-baseweb="tab"] {
-    border-radius: 12px; padding: 0.52rem 1.1rem; font-weight: 600; font-size: 0.92rem;
-    color: #475569; border: none; background: transparent; transition: all 0.15s ease;
-}
-.stTabs [aria-selected="true"] {
-    background: #FFFFFF !important; color: #3D5AFE !important; font-weight: 700;
-    box-shadow: 0 2px 8px rgba(15,23,42,0.08);
-}
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
-
-/* ---------- hero & page headers ---------- */
-.hero {
-    display: flex; align-items: center; justify-content: space-between; gap: 2rem;
-    padding: 2.1rem 2.5rem; border-radius: 24px; border: 1px solid #DCE5F5;
-    background: linear-gradient(125deg, #FFFFFF 0%, rgba(61,90,254,0.09) 55%, rgba(42,157,143,0.09) 100%);
-    box-shadow: 0 8px 24px rgba(15,23,42,0.04);
-}
-.hero-badge {
-    display: inline-block; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em;
-    text-transform: uppercase; color: #3D5AFE; background: rgba(61,90,254,0.10);
-    padding: 0.32rem 0.75rem; border-radius: 999px; margin-bottom: 0.85rem;
-}
-.hero-title { font-size: 2.4rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin: 0; color: #0F172A; }
-.hero-sub { font-size: 1.02rem; line-height: 1.55; color: #475569; margin: 0.75rem 0 1.1rem 0; max-width: 34rem; }
-.hero-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.hero-chip {
-    font-size: 0.78rem; font-weight: 600; color: #334155; background: rgba(255,255,255,0.88);
-    border: 1px solid #E2E8F0; border-radius: 999px; padding: 0.28rem 0.75rem;
-}
-.hero-art { flex: 0 0 auto; color: #0F172A; }
-@media (max-width: 760px) { .hero { padding: 1.5rem; } .hero-title { font-size: 1.85rem; } .hero-art { display: none; } }
-
-.page-banner {
-    padding: 1.45rem 1.8rem; border-radius: 20px; border: 1px solid #DCE5F5;
-    background: linear-gradient(120deg, #FFFFFF 0%, rgba(61,90,254,0.06) 100%);
-    box-shadow: 0 4px 14px rgba(15,23,42,0.03);
-}
-.page-banner h2 { font-size: 1.55rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; color: #0F172A; }
-.page-banner p { font-size: 0.96rem; color: #475569; margin: 0.35rem 0 0 0; }
+/* ---------- hero ---------- */
+.hero { display: flex; align-items: center; justify-content: space-between; gap: 2rem;
+        padding: 2.2rem 2.6rem; border-radius: 24px; border: 1px solid rgba(128,128,128,0.22);
+        background: linear-gradient(120deg, rgba(61,90,254,0.16) 0%, rgba(42,157,143,0.10) 55%, rgba(233,196,106,0.12) 100%); }
+.hero-title { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; margin: 0; }
+.hero-sub { font-size: 1.06rem; line-height: 1.55; opacity: 0.78; margin: 0.9rem 0 0 0; max-width: 31rem; }
+.hero-art { flex: 0 0 auto; color: inherit; }
+@media (max-width: 760px) { .hero { padding: 1.6rem; } .hero-title { font-size: 2rem; } .hero-art { display: none; } }
 
 /* ---------- section cards ---------- */
-div[class*="st-key-sec_"] {
-    background: #FFFFFF; border: 1px solid #E2E8F0;
-    border-radius: 20px; padding: 1.25rem 1.45rem 1.55rem 1.45rem;
-    box-shadow: 0 4px 14px rgba(15,23,42,0.03);
-}
-.sec-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.45rem; }
-.sec-icon {
-    width: 44px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
-    font-size: 1.35rem; background: rgba(61,90,254,0.10); border: 1px solid rgba(61,90,254,0.14);
-}
-.sec-title { font-size: 1.18rem; font-weight: 700; margin: 0; line-height: 1.2; color: #0F172A; }
-.sec-sub { font-size: 0.88rem; color: #64748B; margin: 0.12rem 0 0 0; }
-.stApp label p { font-weight: 600; color: #1E293B; }
+div[class*="st-key-sec_"] { background: rgba(255,255,255,0.6); border: 1px solid rgba(128,128,128,0.22);
+                            border-radius: 20px; padding: 1.2rem 1.4rem 1.6rem 1.4rem; }
+.sec-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.4rem; }
+.sec-icon { width: 46px; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+            font-size: 1.4rem; background: rgba(61,90,254,0.12); }
+.sec-title { font-size: 1.25rem; font-weight: 700; margin: 0; line-height: 1.2; }
+.sec-sub { font-size: 0.92rem; opacity: 0.62; margin: 0.1rem 0 0 0; }
+.stApp label p { font-weight: 600; }
 
-/* ---------- buttons ---------- */
+/* ---------- button ---------- */
 .stApp button[kind="primaryFormSubmit"], .stApp button[kind="primary"] {
-    height: 3.15rem; border-radius: 14px; font-size: 1rem; font-weight: 700; letter-spacing: 0.01em;
-    box-shadow: 0 6px 16px rgba(61,90,254,0.22);
-}
-.stApp button[kind="secondary"] { border-radius: 12px; font-weight: 600; }
+    height: 3.2rem; border-radius: 14px; font-size: 1.02rem; font-weight: 700; letter-spacing: 0.01em; }
 
-/* ---------- result card ---------- */
-.result {
-    display: grid; grid-template-columns: minmax(250px, 340px) 1fr; gap: 2.4rem; align-items: center;
-    padding: 2.1rem 2.5rem; border-radius: 24px; border: 1px solid #DCE5F5;
-    background: linear-gradient(125deg, #FFFFFF 0%, rgba(61,90,254,0.06) 100%);
-    box-shadow: 0 10px 28px rgba(15,23,42,0.06);
-}
+/* ---------- result ---------- */
+.result { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 2.6rem; align-items: center;
+          padding: 2.2rem 2.6rem; border-radius: 24px; border: 1px solid rgba(128,128,128,0.25);
+          background: linear-gradient(120deg, rgba(61,90,254,0.10), rgba(128,128,128,0.04)); }
 @media (max-width: 760px) { .result { grid-template-columns: 1fr; padding: 1.5rem; gap: 1.2rem; } }
-.result-badge {
-    display: inline-block; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
-    padding: 0.28rem 0.7rem; border-radius: 999px; margin-bottom: 0.55rem; color: #FFFFFF;
-}
-.result-level { font-size: 1.95rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; line-height: 1.12; }
-.result-advice { font-size: 1.02rem; line-height: 1.55; color: #334155; margin: 0.6rem 0 0 0; }
-.mini-stats {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.65rem; margin-top: 1.1rem;
-}
-@media (max-width: 760px) { .mini-stats { grid-template-columns: repeat(2, 1fr); } }
-.mini-stat {
-    background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 0.55rem 0.75rem;
-}
-.mini-stat-k { font-size: 0.72rem; color: #64748B; font-weight: 600; }
-.mini-stat-v { font-size: 0.98rem; color: #0F172A; font-weight: 800; margin-top: 0.1rem; }
-.tips { list-style: none; padding: 0; margin: 1.2rem 0 0 0; }
-.tips li {
-    padding: 0.58rem 0 0.58rem 1.65rem; position: relative; font-size: 0.95rem; line-height: 1.45;
-    color: #1E293B; border-top: 1px solid #E2E8F0;
-}
-.tips li::before {
-    content: ""; position: absolute; left: 0; top: 1rem; width: 9px; height: 9px;
-    border-radius: 50%; background: var(--dot, #3d5afe);
-}
-.note { font-size: 0.82rem; color: #64748B; margin: 1rem 0 0 0; }
-
-/* ---------- model podium & KPI cards ---------- */
-.podium-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin: 0.25rem 0 0.5rem 0; }
-@media (max-width: 760px) { .podium-grid { grid-template-columns: 1fr; } }
-.podium-card {
-    border-radius: 18px; padding: 1.25rem 1.4rem; background: #FFFFFF; border: 1px solid #E2E8F0;
-    box-shadow: 0 4px 14px rgba(15,23,42,0.04);
-}
-.podium-champ { border-color: rgba(16,185,129,0.45); background: linear-gradient(135deg, #FFFFFF 0%, #ECFDF5 100%); }
-.podium-runner { border-color: rgba(61,90,254,0.30); background: linear-gradient(135deg, #FFFFFF 0%, #EEF2FF 100%); }
-.podium-tag { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin: 0; }
-.podium-champ .podium-tag { color: #059669; }
-.podium-runner .podium-tag { color: #3D5AFE; }
-.podium-name { font-size: 1.32rem; font-weight: 800; color: #0F172A; margin: 0.25rem 0 0.85rem 0; }
-.podium-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
-.pm-box { background: rgba(255,255,255,0.85); border: 1px solid #E2E8F0; border-radius: 10px; padding: 0.45rem 0.6rem; }
-.pm-k { font-size: 0.7rem; color: #64748B; font-weight: 600; }
-.pm-v { font-size: 0.95rem; color: #0F172A; font-weight: 800; }
-
-.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 0.5rem 0; }
-@media (max-width: 760px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
-.kpi-card {
-    background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 1rem 1.1rem;
-    box-shadow: 0 3px 10px rgba(15,23,42,0.03);
-}
-.kpi-label { font-size: 0.76rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.04em; }
-.kpi-val { font-size: 1.45rem; font-weight: 800; color: #0F172A; margin-top: 0.25rem; }
+.result-level { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; line-height: 1.1; }
+.result-advice { font-size: 1.05rem; line-height: 1.55; opacity: 0.8; margin: 0.7rem 0 0 0; }
+.tips { list-style: none; padding: 0; margin: 1.3rem 0 0 0; }
+.tips li { padding: 0.6rem 0 0.6rem 1.7rem; position: relative; font-size: 0.98rem; line-height: 1.45;
+           border-top: 1px solid rgba(128,128,128,0.2); }
+.tips li::before { content: ""; position: absolute; left: 0; top: 1.05rem; width: 10px; height: 10px;
+                   border-radius: 50%; background: var(--dot, #3d5afe); }
+.note { font-size: 0.84rem; opacity: 0.55; margin: 1.1rem 0 0 0; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -269,18 +148,8 @@ model_info, metrics = load_reports()
 # Sidebar: MLOps Model Lineage & System Info
 # ----------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown(
-        """
-        <div class="sb-brand">
-            <div class="sb-logo">📱</div>
-            <div>
-                <p class="sb-title">MLOps Platform</p>
-                <p class="sb-sub">Mobile Addiction Serving</p>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.title("📱 MLOps Platform")
+    st.caption("Automated Champion Model Serving")
 
     best_name = None
     if metrics and "best_model" in metrics:
@@ -291,15 +160,8 @@ with st.sidebar:
         best_name = schema["best_model"]
 
     if best_name:
-        st.markdown(
-            f"""
-            <div class="sb-champ-card">
-                <p class="sb-champ-label">🏆 Active Champion</p>
-                <p class="sb-champ-name">{best_name}</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.subheader("🏆 Active Champion")
+        st.info(f"**Model:** {best_name}")
 
         champ_info = (model_info or {}).get("models", {}).get(best_name, {})
         col_a, col_b = st.columns(2)
@@ -319,7 +181,7 @@ with st.sidebar:
             size_mb = size_kb / 1024.0
             st.metric("Size", f"{size_mb:.2f} MB")
 
-        with st.expander("Selection Rationale & Params"):
+        with st.expander("Selection Rationale"):
             st.write("Selected via highest 3-fold CV R² among 5 Optuna-tuned regressors.")
             if champ_info.get("best_params"):
                 st.json(champ_info["best_params"])
@@ -327,23 +189,23 @@ with st.sidebar:
         st.warning("Model metadata not found. Run `dvc repro` to build.")
 
     st.divider()
+    st.subheader("📡 Live Monitoring")
     log_df = load_inference_logs(INFERENCE_LOG_PATH)
-    st.markdown('<span class="sb-pill">● Monitoring Active</span>', unsafe_allow_html=True)
     st.metric("Logged Inferences", len(log_df))
-    st.caption("Powered by DVC · MLflow · Optuna · Streamlit")
+    st.caption("Powered by DVC, MLflow, Optuna & Streamlit")
 
 # ----------------------------------------------------------------------------
-# Fields: sections, icons, presets and friendly labels
+# Fields: sections, icons and friendly labels
 # ----------------------------------------------------------------------------
 SECTIONS = [
-    ("sec_about", "👤", "About you", "Basic demographic context.",
+    ("sec_about", "👤", "About you", "A few basic details.",
      ["Age", "Gender"]),
-    ("sec_phone", "📱", "Phone habits", "Daily frequency, weekend spikes, and primary intent.",
+    ("sec_phone", "📱", "Phone habits", "How often and why you use your phone.",
      ["Daily_Usage_Hours", "Weekend_Usage_Hours", "Phone_Checks_Per_Day",
       "Apps_Used_Daily", "Screen_Time_Before_Bed", "Phone_Usage_Purpose"]),
-    ("sec_time", "⏱️", "Screen time breakdown", "How your daily hours are split across activities.",
+    ("sec_time", "⏱️", "Screen time breakdown", "How your daily hours are split.",
      ["Time_on_Social_Media", "Time_on_Gaming", "Time_on_Education"]),
-    ("sec_health", "🌙", "Health & wellbeing", "Sleep quality, physical activity, and mood indicators.",
+    ("sec_health", "🌙", "Health and wellbeing", "Sleep, mood and daily life.",
      ["Sleep_Hours", "Exercise_Hours", "Anxiety_Level", "Depression_Level",
       "Self_Esteem", "Intellectual_Performance", "Social_Interactions",
       "Family_Communication"]),
@@ -364,79 +226,29 @@ LABELS = {
     "Intellectual_Performance": "Intellectual performance",
 }
 
-PRESETS = {
-    "balanced": {
-        "Age": 24, "Gender": "Female", "Daily_Usage_Hours": 1.8, "Weekend_Usage_Hours": 2.2,
-        "Phone_Checks_Per_Day": 25, "Apps_Used_Daily": 6, "Screen_Time_Before_Bed": 0.2,
-        "Phone_Usage_Purpose": "Education", "Time_on_Social_Media": 0.4, "Time_on_Gaming": 0.0,
-        "Time_on_Education": 1.0, "Sleep_Hours": 8.2, "Exercise_Hours": 1.5,
-        "Anxiety_Level": 2, "Depression_Level": 2, "Self_Esteem": 8,
-        "Intellectual_Performance": 90, "Social_Interactions": 8, "Family_Communication": 8,
-    },
-    "moderate": {
-        "Age": 19, "Gender": "Male", "Daily_Usage_Hours": 4.2, "Weekend_Usage_Hours": 5.5,
-        "Phone_Checks_Per_Day": 70, "Apps_Used_Daily": 12, "Screen_Time_Before_Bed": 0.9,
-        "Phone_Usage_Purpose": "Browsing", "Time_on_Social_Media": 1.8, "Time_on_Gaming": 1.0,
-        "Time_on_Education": 1.0, "Sleep_Hours": 6.8, "Exercise_Hours": 1.0,
-        "Anxiety_Level": 5, "Depression_Level": 4, "Self_Esteem": 6,
-        "Intellectual_Performance": 76, "Social_Interactions": 6, "Family_Communication": 6,
-    },
-    "heavy": {
-        "Age": 16, "Gender": "Other", "Daily_Usage_Hours": 9.8, "Weekend_Usage_Hours": 12.0,
-        "Phone_Checks_Per_Day": 140, "Apps_Used_Daily": 19, "Screen_Time_Before_Bed": 2.3,
-        "Phone_Usage_Purpose": "Social Media", "Time_on_Social_Media": 4.6, "Time_on_Gaming": 3.2,
-        "Time_on_Education": 0.2, "Sleep_Hours": 4.2, "Exercise_Hours": 0.2,
-        "Anxiety_Level": 9, "Depression_Level": 9, "Self_Esteem": 3,
-        "Intellectual_Performance": 55, "Social_Interactions": 2, "Family_Communication": 2,
-    },
-}
-
 
 def label_for(name):
     return LABELS.get(name, name.replace("_", " "))
-
-
-def apply_preset(preset_key: str) -> None:
-    if schema is None:
-        return
-    values = PRESETS[preset_key]
-    for field, val in values.items():
-        if field in schema["categorical"]:
-            if val in schema["categorical"][field]:
-                st.session_state[field] = val
-        elif field in schema["numeric"]:
-            info = schema["numeric"][field]
-            if info["is_int"]:
-                st.session_state[field] = int(min(max(int(val), int(info["min"])), int(info["max"])))
-            else:
-                lo, hi = round(float(info["min"]), 1), round(float(info["max"]), 1)
-                st.session_state[field] = round(min(max(float(val), lo), hi), 1)
 
 
 def render_field(name, container):
     """Draw one input widget and return its value."""
     with container:
         if name in schema["categorical"]:
-            options = schema["categorical"][name]
-            if name not in st.session_state and options:
-                st.session_state[name] = options[0]
-            return st.selectbox(label_for(name), options, key=name)
+            return st.selectbox(label_for(name), schema["categorical"][name], key=name)
 
         info = schema["numeric"][name]
         lo, hi, med = info["min"], info["max"], info["median"]
         if info["is_int"]:
             lo, hi, med = int(lo), int(hi), int(round(med))
-            st.session_state.setdefault(name, min(max(med, lo), hi))
             if lo == hi:
-                return st.number_input(label_for(name), key=name)
-            return st.slider(label_for(name), min_value=lo, max_value=hi, step=1, key=name)
-
+                return st.number_input(label_for(name), value=lo, key=name)
+            return st.slider(label_for(name), lo, hi, med, step=1, key=name)
         lo, hi, med = round(float(lo), 1), round(float(hi), 1), round(float(med), 1)
-        st.session_state.setdefault(name, min(max(med, lo), hi))
         if lo >= hi:
-            return st.number_input(label_for(name), key=name)
+            return st.number_input(label_for(name), value=float(lo), key=name)
         return st.slider(
-            label_for(name), min_value=lo, max_value=hi, step=0.1, format="%.1f", key=name
+            label_for(name), lo, hi, min(max(med, lo), hi), step=0.1, format="%.1f", key=name
         )
 
 
@@ -492,21 +304,21 @@ def gauge_svg(pred, hi, pct):
         f'<path d="{arc}" pathLength="100" fill="none" stroke="url(#ramp)" stroke-width="22" '
         f'stroke-linecap="round" stroke-dasharray="{max(pct * 100, 0.5):.1f} 100"/>'
         f'<circle cx="{px:.1f}" cy="{py:.1f}" r="15" fill="#ffffff" stroke="#0f172a" stroke-width="5"/>'
-        f'<text x="150" y="138" text-anchor="middle" font-size="58" font-weight="800" fill="#0F172A">{pred:.1f}</text>'
-        f'<text x="150" y="168" text-anchor="middle" font-size="15" fill="#64748B">out of {hi:g}</text>'
+        f'<text x="150" y="138" text-anchor="middle" font-size="58" font-weight="800" fill="currentColor">{pred:.1f}</text>'
+        f'<text x="150" y="168" text-anchor="middle" font-size="15" fill="currentColor" opacity="0.6">out of {hi:g}</text>'
         '</svg>'
     )
 
 
 PHONE_ART = (
-    '<svg class="hero-art" width="126" height="204" viewBox="0 0 132 214" fill="none" role="img" aria-label="Phone">'
-    '<rect x="4" y="4" width="124" height="206" rx="26" fill="#FFFFFF" stroke="#0F172A" stroke-width="4.5" opacity="0.9"/>'
-    '<rect x="46" y="14" width="40" height="7" rx="3.5" fill="#CBD5E1"/>'
+    '<svg class="hero-art" width="132" height="214" viewBox="0 0 132 214" fill="none" role="img" aria-label="Phone">'
+    '<rect x="4" y="4" width="124" height="206" rx="26" stroke="currentColor" stroke-width="5" opacity="0.85"/>'
+    '<rect x="46" y="14" width="40" height="7" rx="3.5" fill="currentColor" opacity="0.35"/>'
     '<rect x="26" y="120" width="16" height="56" rx="6" fill="#2a9d8f"/>'
     '<rect x="50" y="92" width="16" height="84" rx="6" fill="#e9c46a"/>'
     '<rect x="74" y="64" width="16" height="112" rx="6" fill="#f4a261"/>'
     '<rect x="98" y="40" width="16" height="136" rx="6" fill="#e76f51"/>'
-    '<rect x="42" y="190" width="48" height="5" rx="2.5" fill="#CBD5E1"/>'
+    '<rect x="42" y="190" width="48" height="5" rx="2.5" fill="currentColor" opacity="0.35"/>'
     '</svg>'
 )
 
@@ -521,19 +333,12 @@ tab_predict, tab_metrics, tab_monitoring = st.tabs([
 
 # ------------------ TAB 1: PREDICTION ------------------
 with tab_predict:
-    champion_label = best_name or "Gradient Boosting"
     st.markdown(
         f"""
 <div class="hero">
   <div>
-    <span class="hero-badge">MLOps Production Portal · Live Scoring</span>
     <p class="hero-title">Phone addiction check</p>
-    <p class="hero-sub">Enter your daily screen habits, sleep, and mood indicators to estimate your addiction score and receive tailored recommendations.</p>
-    <div class="hero-chips">
-      <span class="hero-chip">🏆 {champion_label}</span>
-      <span class="hero-chip">⚡ Real-Time Prediction</span>
-      <span class="hero-chip">🛡️ Auto Drift Logging</span>
-    </div>
+    <p class="hero-sub">Answer a few questions about your daily habits and get an estimate of your addiction level. It takes about a minute.</p>
   </div>
   {PHONE_ART}
 </div>
@@ -547,22 +352,6 @@ with tab_predict:
             "Please run `dvc repro` first."
         )
         st.stop()
-
-    p_col0, p_col1, p_col2, p_col3 = st.columns([1.4, 1, 1, 1])
-    with p_col0:
-        st.markdown("**Quick-fill sample profile:**")
-    with p_col1:
-        if st.button("🌿 Balanced User", width="stretch"):
-            apply_preset("balanced")
-            st.rerun()
-    with p_col2:
-        if st.button("⚖️ Moderate Use", width="stretch"):
-            apply_preset("moderate")
-            st.rerun()
-    with p_col3:
-        if st.button("🔥 Heavy Scroller", width="stretch"):
-            apply_preset("heavy")
-            st.rerun()
 
     inputs = {}
     with st.form("predict_form", border=False):
@@ -588,7 +377,7 @@ with tab_predict:
                     inputs[name] = render_field(name, cols[i % 3])
 
         submitted = st.form_submit_button(
-            "Predict Addiction Level", type="primary", width="stretch"
+            "Predict addiction level", type="primary", use_container_width=True
         )
 
     if submitted:
@@ -608,26 +397,14 @@ with tab_predict:
 
         log_inference(X_new, pred, risk_level=level)
 
-        social_pct = min(row.get("Social_Media_Ratio", 0.0) * 100, 100.0)
-        gaming_pct = min(row.get("Gaming_Ratio", 0.0) * 100, 100.0)
-        edu_pct = min(row.get("Education_Ratio", 0.0) * 100, 100.0)
-        sleep_hrs = float(row.get("Sleep_Hours", 0.0))
-
         tips_html = "".join(f"<li>{t}</li>" for t in tips)
         st.markdown(
             f"""
 <div class="result" id="result" style="--dot:{color}">
   <div>{gauge_svg(pred, hi, pct)}</div>
   <div>
-    <span class="result-badge" style="background:{color}">Score Logged to Monitoring</span>
     <p class="result-level" style="color:{color}">{level} addiction level</p>
     <p class="result-advice">{advice}</p>
-    <div class="mini-stats">
-      <div class="mini-stat"><div class="mini-stat-k">Social Share</div><div class="mini-stat-v">{social_pct:.0f}%</div></div>
-      <div class="mini-stat"><div class="mini-stat-k">Gaming Share</div><div class="mini-stat-v">{gaming_pct:.0f}%</div></div>
-      <div class="mini-stat"><div class="mini-stat-k">Learning Share</div><div class="mini-stat-v">{edu_pct:.0f}%</div></div>
-      <div class="mini-stat"><div class="mini-stat-k">Sleep</div><div class="mini-stat-v">{sleep_hrs:.1f} hrs</div></div>
-    </div>
     <ul class="tips">{tips_html}</ul>
     <p class="note">This is a model estimate based on your answers, not a medical diagnosis.</p>
   </div>
@@ -647,15 +424,8 @@ with tab_predict:
 
 # ------------------ TAB 2: MODEL LINEAGE & METRICS ------------------
 with tab_metrics:
-    st.markdown(
-        """
-        <div class="page-banner">
-            <h2>📊 Model Lineage & Multi-Criteria Benchmark</h2>
-            <p>All 5 candidate regression models were tuned with Optuna (3-fold CV), ranked by CV R², and evaluated on the held-out test set.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.header("Model Lineage & Multi-Criteria Benchmark")
+    st.write("All 5 candidate regression models were tuned with Optuna, ranked by best **CV R²**, and evaluated on the held-out test set:")
 
     comparison_csv = find_file("model_comparison.csv")
     comparison_chart = find_file("model_comparison_chart.png")
@@ -684,68 +454,25 @@ with tab_metrics:
         comp_df.insert(1, "Standing", standings)
 
         if len(comp_df) >= 2:
+            c_champ, c_runner = st.columns(2)
             champ_row = comp_df.iloc[0]
             runner_row = comp_df.iloc[1]
-            st.markdown(
-                f"""
-                <div class="podium-grid">
-                    <div class="podium-card podium-champ">
-                        <p class="podium-tag">🏆 Production Champion · Rank #1</p>
-                        <p class="podium-name">{champ_row['Model']}</p>
-                        <div class="podium-metrics">
-                            <div class="pm-box"><div class="pm-k">CV R²</div><div class="pm-v">{champ_row['CV R2']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">Test R²</div><div class="pm-v">{champ_row['Testing R2']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">RMSE</div><div class="pm-v">{champ_row['RMSE']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">MAE</div><div class="pm-v">{champ_row['MAE']:.4f}</div></div>
-                        </div>
-                    </div>
-                    <div class="podium-card podium-runner">
-                        <p class="podium-tag">🥈 Runner-Up · Rank #2</p>
-                        <p class="podium-name">{runner_row['Model']}</p>
-                        <div class="podium-metrics">
-                            <div class="pm-box"><div class="pm-k">CV R²</div><div class="pm-v">{runner_row['CV R2']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">Test R²</div><div class="pm-v">{runner_row['Testing R2']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">RMSE</div><div class="pm-v">{runner_row['RMSE']:.4f}</div></div>
-                            <div class="pm-box"><div class="pm-k">MAE</div><div class="pm-v">{runner_row['MAE']:.4f}</div></div>
-                        </div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            with c_champ:
+                st.success(
+                    f"🏆 **Champion:** **{champ_row['Model']}**\n\n"
+                    f"CV R²: `{champ_row['CV R2']:.4f}` · Test R²: `{champ_row['Testing R2']:.4f}` · "
+                    f"RMSE: `{champ_row['RMSE']:.4f}` · MAE: `{champ_row['MAE']:.4f}`"
+                )
+            with c_runner:
+                st.info(
+                    f"🥈 **Runner-Up:** **{runner_row['Model']}**\n\n"
+                    f"CV R²: `{runner_row['CV R2']:.4f}` · Test R²: `{runner_row['Testing R2']:.4f}` · "
+                    f"RMSE: `{runner_row['RMSE']:.4f}` · MAE: `{runner_row['MAE']:.4f}`"
+                )
 
-        st.dataframe(
-            comp_df,
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "Rank": st.column_config.NumberColumn("Rank", format="#%d"),
-                "Training R2": st.column_config.NumberColumn("Training R²", format="%.4f"),
-                "Testing R2": st.column_config.NumberColumn("Testing R²", format="%.4f"),
-                "CV R2": st.column_config.ProgressColumn("CV R²", min_value=0.0, max_value=1.0, format="%.4f"),
-                "MAE": st.column_config.NumberColumn("MAE", format="%.4f"),
-                "RMSE": st.column_config.NumberColumn("RMSE", format="%.4f"),
-                "Overfit gap": st.column_config.NumberColumn("Overfit Gap", format="%+.4f"),
-            },
-        )
+        st.dataframe(comp_df, hide_index=True, width="stretch")
         if comparison_chart is not None:
-            with bordered("sec_chart"):
-                st.image(str(comparison_chart), caption="Model Comparison (R², Error, Overfit Gap)")
-
-        if model_info and "models" in model_info:
-            with st.expander("View Optuna Tuning Details & Hyperparameters"):
-                detail_rows = []
-                for m_name, details in model_info["models"].items():
-                    detail_rows.append({
-                        "Model": m_name,
-                        "CV R²": round(details.get("cv_r2", 0.0), 4),
-                        "Trials": details.get("n_trials", 0),
-                        "Search Time (s)": round(details.get("search_time_s", 0.0), 2),
-                        "Size (KB)": round(details.get("model_size_kb", 0.0), 1),
-                        "Best Params": json.dumps(details.get("best_params", {})),
-                    })
-                detail_df = pd.DataFrame(detail_rows).sort_values("CV R²", ascending=False)
-                st.dataframe(detail_df, hide_index=True, width="stretch")
+            st.image(str(comparison_chart), caption="Model Comparison (R², Error, Overfit Gap)")
     elif model_info:
         st.json(model_info)
     else:
@@ -753,23 +480,19 @@ with tab_metrics:
 
 # ------------------ TAB 3: DATA DRIFT MONITORING ------------------
 with tab_monitoring:
-    st.markdown(
-        """
-        <div class="page-banner">
-            <h2>🛡️ Production Data Drift & Quality Monitoring</h2>
-            <p>Compares live production inference logs against the baseline training distribution using the <b>Kolmogorov-Smirnov (KS) two-sample test</b>.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    st.header("Production Data Drift & Quality Monitoring")
+    st.write(
+        "Monitoring production inputs against the reference training dataset using the "
+        "**Kolmogorov-Smirnov (KS) two-sample test**."
     )
 
     btn_col1, btn_col2, btn_col3 = st.columns(3)
     with btn_col1:
-        run_check = st.button("🔍 Run Drift Check", type="primary", width="stretch")
+        run_check = st.button("Run Drift Check", type="primary", width="stretch")
     with btn_col2:
-        gen_healthy = st.button("✅ Generate Healthy Sample (50)", width="stretch")
+        gen_healthy = st.button("Generate Healthy Sample (50)", width="stretch")
     with btn_col3:
-        gen_drift = st.button("🚨 Simulate Drift (50)", width="stretch")
+        gen_drift = st.button("Simulate Drift (50)", width="stretch")
 
     if gen_healthy:
         generate_sample_inferences(n_samples=50, drift=False, log_path=INFERENCE_LOG_PATH)
@@ -780,36 +503,20 @@ with tab_monitoring:
 
     log_df = load_inference_logs(INFERENCE_LOG_PATH)
     if not log_df.empty:
+        st.write(f"**Total production records logged:** `{len(log_df)}`")
+
         if run_check or len(log_df) >= 5:
             try:
                 ref_df = load_reference_data()
                 report = analyze_drift(ref_df, log_df)
 
-                status_color = "#DC2626" if report["dataset_drift_detected"] else "#059669"
-                status_msg = "DRIFT DETECTED ⚠️" if report["dataset_drift_detected"] else "HEALTHY ✅"
+                status_color = "red" if report["dataset_drift_detected"] else "green"
+                status_msg = "⚠️ DRIFT DETECTED" if report["dataset_drift_detected"] else "✅ HEALTHY DISTRIBUTION"
 
-                st.markdown(
-                    f"""
-                    <div class="kpi-grid">
-                        <div class="kpi-card">
-                            <div class="kpi-label">Distribution Status</div>
-                            <div class="kpi-val" style="color:{status_color}; font-size:1.18rem;">{status_msg}</div>
-                        </div>
-                        <div class="kpi-card">
-                            <div class="kpi-label">Reference Samples</div>
-                            <div class="kpi-val">{report['reference_samples']:,}</div>
-                        </div>
-                        <div class="kpi-card">
-                            <div class="kpi-label">Production Logs</div>
-                            <div class="kpi-val">{report['current_samples']:,}</div>
-                        </div>
-                        <div class="kpi-card">
-                            <div class="kpi-label">Drifted Features</div>
-                            <div class="kpi-val">{report['drifted_features']} / {report['total_features']} ({report['drift_share_pct']}%)</div>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                st.markdown(f"#### Status: :{status_color}[{status_msg}]")
+                st.write(
+                    f"Drifted features: **{report['drifted_features']} / {report['total_features']}** "
+                    f"({report['drift_share_pct']}%)"
                 )
 
                 drift_rows = []
@@ -823,22 +530,11 @@ with tab_monitoring:
                         "Production Mean": round(d["current_mean"], 2),
                         "Mean Shift": round(d["mean_shift"], 2),
                     })
-                st.dataframe(
-                    pd.DataFrame(drift_rows),
-                    hide_index=True,
-                    width="stretch",
-                    column_config={
-                        "p-value": st.column_config.NumberColumn("p-value", format="%.4f"),
-                        "KS Statistic": st.column_config.ProgressColumn("KS Stat", min_value=0.0, max_value=1.0, format="%.4f"),
-                        "Mean Shift": st.column_config.NumberColumn("Mean Shift", format="%+.2f"),
-                    },
-                )
+                st.dataframe(pd.DataFrame(drift_rows), hide_index=True, width="stretch")
             except FileNotFoundError as exc:
                 st.warning(str(exc))
-        else:
-            st.info(f"Currently `{len(log_df)}` production logs recorded. Submit at least 5 predictions or click **Run Drift Check** / **Generate Healthy Sample (50)**.")
 
         with st.expander("View Recent Production Logs (Last 10 Requests)"):
-            st.dataframe(log_df.tail(10), hide_index=True, width="stretch")
+            st.dataframe(log_df.tail(10), width="stretch")
     else:
-        st.info("No production inferences logged yet. Submit a prediction in **Live Inference** or click **Generate Healthy Sample (50)** above.")
+        st.info("No production inferences logged yet. Submit a prediction in 'Live Inference' or click 'Generate Healthy Sample (50)' above.")
