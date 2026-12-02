@@ -19,6 +19,6 @@ jobs:
       - name: Check that the code compiles
         run: python -m compileall -q src app.py tests
       - name: Run drift monitoring unit tests
-        run: pytest tests/test_monitor_drift.py -v
+        run: python -m pytest tests/test_monitor_drift.py -v
       - name: Validate the DVC pipeline
         run: dvc dag
