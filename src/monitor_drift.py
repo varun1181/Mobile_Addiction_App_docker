@@ -17,6 +17,7 @@ from scipy.stats import ks_2samp
 
 REFERENCE_DATA_PATH = Path("data/processed/train_features.csv")
 RAW_DATA_PATH = Path("data/raw/phone_addiction_dataset.csv")
+DEPLOY_REFERENCE_PATH = Path("deploy/reference_sample.csv")
 INFERENCE_LOG_PATH = Path("data/monitoring/inference_logs.csv")
 REPORTS_DIR = Path("reports")
 DRIFT_JSON_PATH = REPORTS_DIR / "drift_report.json"
@@ -490,8 +491,11 @@ def load_reference_data(reference_path: Path = REFERENCE_DATA_PATH) -> pd.DataFr
         df["Education_Ratio"] = df["Time_on_Education"] / daily
         return df
 
+    if DEPLOY_REFERENCE_PATH.exists():
+        return pd.read_csv(DEPLOY_REFERENCE_PATH)
+
     raise FileNotFoundError(
-        f"Reference training data not found at {reference_path} or {RAW_DATA_PATH}. Run dvc repro first."
+        f"Reference training data not found at {reference_path}, {RAW_DATA_PATH}, or {DEPLOY_REFERENCE_PATH}. Run dvc repro first."
     )
 
 

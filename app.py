@@ -17,18 +17,13 @@ import streamlit as st
 from src.monitor_drift import (
     INFERENCE_LOG_PATH,
     analyze_drift,
+    generate_sample_inferences,
     load_inference_logs,
     load_reference_data,
     log_inference,
 )
 
 BASE = Path(__file__).parent
-MODEL_PATH = BASE / "models" / "best_model.pkl"
-SCHEMA_PATH = BASE / "models" / "feature_schema.json"
-MODEL_INFO_PATH = BASE / "models" / "model_info.json"
-METRICS_PATH = BASE / "reports" / "metrics.json"
-COMPARISON_CSV_PATH = BASE / "reports" / "model_comparison.csv"
-COMPARISON_CHART_PATH = BASE / "reports" / "model_comparison_chart.png"
 
 st.set_page_config(
     page_title="Mobile Addiction MLOps Production Portal",
@@ -98,7 +93,12 @@ div[class*="st-key-sec_"] { background: rgba(255,255,255,0.6); border: 1px solid
 # Load model, schema, and reports
 # ----------------------------------------------------------------------------
 def find_file(name: str) -> Path | None:
-    for path in (BASE / "models" / name, BASE / name):
+    for path in (
+        BASE / "models" / name,
+        BASE / "reports" / name,
+        BASE / "deploy" / name,
+        BASE / name,
+    ):
         if path.exists():
             return path
     return None
@@ -124,11 +124,13 @@ def load_model():
 @st.cache_data
 def load_reports():
     model_info, metrics = None, None
-    if MODEL_INFO_PATH.exists():
-        with open(MODEL_INFO_PATH, "r", encoding="utf-8") as f:
+    info_path = find_file("model_info.json")
+    if info_path is not None:
+        with open(info_path, "r", encoding="utf-8") as f:
             model_info = json.load(f)
-    if METRICS_PATH.exists():
-        with open(METRICS_PATH, "r", encoding="utf-8") as f:
+    metrics_path = find_file("metrics.json")
+    if metrics_path is not None:
+        with open(metrics_path, "r", encoding="utf-8") as f:
             metrics = json.load(f)
     return model_info, metrics
 
@@ -171,7 +173,12 @@ with st.sidebar:
         with col_b:
             test_r2 = (metrics or {}).get("test_r2", 0.0)
             st.metric("Test R²", f"{test_r2:.3f}")
-            size_mb = champ_info.get("model_size_kb", 0.0) / 1024.0
+            size_kb = champ_info.get("model_size_kb", 0.0)
+            if not size_kb:
+                model_file = find_file("best_model.pkl")
+                if model_file is not None:
+                    size_kb = model_file.stat().st_size / 1024.0
+            size_mb = size_kb / 1024.0
             st.metric("Size", f"{size_mb:.2f} MB")
 
         with st.expander("Selection Rationale"):
@@ -420,8 +427,11 @@ with tab_metrics:
     st.header("Model Lineage & Multi-Criteria Benchmark")
     st.write("All 5 candidate regression models were tuned with Optuna, ranked by best **CV R²**, and evaluated on the held-out test set:")
 
-    if COMPARISON_CSV_PATH.exists():
-        comp_df = pd.read_csv(COMPARISON_CSV_PATH)
+    comparison_csv = find_file("model_comparison.csv")
+    comparison_chart = find_file("model_comparison_chart.png")
+
+    if comparison_csv is not None:
+        comp_df = pd.read_csv(comparison_csv)
         sort_cols = [c for c in ("CV R2", "Testing R2") if c in comp_df.columns]
         if sort_cols:
             comp_df = comp_df.sort_values(
@@ -461,8 +471,8 @@ with tab_metrics:
                 )
 
         st.dataframe(comp_df, hide_index=True, width="stretch")
-        if COMPARISON_CHART_PATH.exists():
-            st.image(str(COMPARISON_CHART_PATH), caption="Model Comparison (R², Error, Overfit Gap)")
+        if comparison_chart is not None:
+            st.image(str(comparison_chart), caption="Model Comparison (R², Error, Overfit Gap)")
     elif model_info:
         st.json(model_info)
     else:
@@ -476,7 +486,20 @@ with tab_monitoring:
         "**Kolmogorov-Smirnov (KS) two-sample test**."
     )
 
-    run_check = st.button("Run Drift Check", type="primary")
+    btn_col1, btn_col2, btn_col3 = st.columns(3)
+    with btn_col1:
+        run_check = st.button("Run Drift Check", type="primary", width="stretch")
+    with btn_col2:
+        gen_healthy = st.button("Generate Healthy Sample (50)", width="stretch")
+    with btn_col3:
+        gen_drift = st.button("Simulate Drift (50)", width="stretch")
+
+    if gen_healthy:
+        generate_sample_inferences(n_samples=50, drift=False, log_path=INFERENCE_LOG_PATH)
+        st.rerun()
+    if gen_drift:
+        generate_sample_inferences(n_samples=50, drift=True, log_path=INFERENCE_LOG_PATH)
+        st.rerun()
 
     log_df = load_inference_logs(INFERENCE_LOG_PATH)
     if not log_df.empty:
@@ -507,11 +530,11 @@ with tab_monitoring:
                         "Production Mean": round(d["current_mean"], 2),
                         "Mean Shift": round(d["mean_shift"], 2),
                     })
-                st.dataframe(pd.DataFrame(drift_rows), use_container_width=True)
+                st.dataframe(pd.DataFrame(drift_rows), hide_index=True, width="stretch")
             except FileNotFoundError as exc:
                 st.warning(str(exc))
 
         with st.expander("View Recent Production Logs (Last 10 Requests)"):
-            st.dataframe(log_df.tail(10), use_container_width=True)
+            st.dataframe(log_df.tail(10), width="stretch")
     else:
-        st.info("No production inferences logged yet. Head over to the 'Live Inference' tab to submit predictions.")
+        st.info("No production inferences logged yet. Submit a prediction in 'Live Inference' or click 'Generate Healthy Sample (50)' above.")
