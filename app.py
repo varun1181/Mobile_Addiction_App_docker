@@ -486,19 +486,25 @@ with tab_monitoring:
         "**Kolmogorov-Smirnov (KS) two-sample test**."
     )
 
-    btn_col1, btn_col2, btn_col3 = st.columns(3)
+btn_col1, btn_col2, btn_col3, btn_col4 = st.columns(4)
     with btn_col1:
         run_check = st.button("Run Drift Check", type="primary", width="stretch")
     with btn_col2:
         gen_healthy = st.button("Generate Healthy Sample (50)", width="stretch")
     with btn_col3:
         gen_drift = st.button("Simulate Drift (50)", width="stretch")
+    with btn_col4:
+        clear_logs = st.button("Clear Logs", width="stretch")
 
     if gen_healthy:
         generate_sample_inferences(n_samples=50, drift=False, log_path=INFERENCE_LOG_PATH)
         st.rerun()
     if gen_drift:
         generate_sample_inferences(n_samples=50, drift=True, log_path=INFERENCE_LOG_PATH)
+        st.rerun()
+    if clear_logs:
+        if INFERENCE_LOG_PATH.exists():
+            INFERENCE_LOG_PATH.unlink()
         st.rerun()
 
     log_df = load_inference_logs(INFERENCE_LOG_PATH)
